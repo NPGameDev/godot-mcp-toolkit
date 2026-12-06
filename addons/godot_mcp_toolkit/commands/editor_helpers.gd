@@ -148,14 +148,18 @@ static func set_property_compound(
 
 	var target: Object = node
 	var made_unique: Array = []  # Track which resources were duplicated.
+	# [owner, property, original] per duplicate, so a failed write can put them back.
+	var swapped: Array = []
 	for i in range(parts.size() - 1):
 		var sub = target.get(parts[i])
 		if sub == null or not (sub is Object):
+			_restore_swapped(swapped)
 			return {"ok": false, "code": "NOT_FOUND",
 				"error": "sub-resource '%s' is null on %s" % [parts[i], node.get_class()]}
 		if make_unique and sub is Resource \
 				and _is_external_resource(sub as Resource):
 			var old_path: String = (sub as Resource).resource_path
+			swapped.append([target, parts[i], sub])
 			sub = (sub as Resource).duplicate()
 			target.set(parts[i], sub)
 			made_unique.append({
@@ -179,14 +183,18 @@ static func set_property_compound(
 		var readback = node.get(slash_path)
 		if readback != null:
 			var result := _check_set_readback_value(_undo_old_slash, readback, coerced, property_name)
+			if not result.get("ok", false):
+				# Dropped: restore the prior value and any duplicated resources.
+				node.set(slash_path, _undo_old_slash)
+				_restore_swapped(swapped)
+				return result
 			if not made_unique.is_empty():
 				result["made_unique"] = made_unique
-			if result.get("ok", false):
-				var undo := {"type": "property", "path": slash_path, "old": _undo_old_slash}
-				if _undo_old_resource != null and not made_unique.is_empty():
-					undo["old_resource_prop"] = parts[0]
-					undo["old_resource"] = _undo_old_resource
-				result["_undo"] = undo
+			var undo := {"type": "property", "path": slash_path, "old": _undo_old_slash}
+			if _undo_old_resource != null and not made_unique.is_empty():
+				undo["old_resource_prop"] = parts[0]
+				undo["old_resource"] = _undo_old_resource
+			result["_undo"] = undo
 			return result
 
 	# --- Direct sub-resource mutation ---
@@ -197,18 +205,22 @@ static func set_property_compound(
 	_write_sub_property(target, final_prop, coerced)
 	var readback = _read_sub_property(target, final_prop)
 	var result := _check_set_readback_value(_undo_old_sub, readback, coerced, property_name)
+	if not result.get("ok", false):
+		# Dropped: a bound setter (BoxShape3D.size) may have zeroed the value;
+		# restore the prior value and any duplicated resources.
+		_write_sub_property(target, final_prop, _undo_old_sub)
+		_restore_swapped(swapped)
+		return result
 	if not made_unique.is_empty():
 		result["made_unique"] = made_unique
-	if result.get("ok", false):
-		# Sub-resource direct mutation — undo navigates the chain via helper.
-		var undo := {"type": "sub_resource", "path": property_name,
-			"old": _undo_old_sub, "new": coerced}
-		if _undo_old_resource != null and not made_unique.is_empty():
-			undo["old_resource_prop"] = parts[0]
-			undo["old_resource"] = _undo_old_resource
-		result["_undo"] = undo
-	if result.get("ok", false) \
-			and target is Resource \
+	# Sub-resource direct mutation — undo navigates the chain via helper.
+	var undo := {"type": "sub_resource", "path": property_name,
+		"old": _undo_old_sub, "new": coerced}
+	if _undo_old_resource != null and not made_unique.is_empty():
+		undo["old_resource_prop"] = parts[0]
+		undo["old_resource"] = _undo_old_resource
+	result["_undo"] = undo
+	if target is Resource \
 			and _is_external_resource(target as Resource):
 		result["shared_external"] = true
 		result["warning"] = (
@@ -278,6 +290,13 @@ static func _write_sub_property(target: Object, prop: String, value: Variant) ->
 			prop.trim_prefix("shader_parameter/"), value)
 	else:
 		target.set(prop, value)
+
+
+## Put back, innermost first, the resources make_unique swapped for copies.
+static func _restore_swapped(swapped: Array) -> void:
+	for i in range(swapped.size() - 1, -1, -1):
+		var entry: Array = swapped[i]
+		(entry[0] as Object).set(entry[1], entry[2])
 
 
 ## Check whether a Resource is stored externally (standalone .tres/.res file)

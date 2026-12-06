@@ -15,6 +15,7 @@ static func run(testing) -> void:
 	_test_compile_text_filter(testing)
 	_test_set_property_compound(testing)
 	_test_wrong_type_set_rejection(testing)
+	_test_compound_set_failure_restores(testing)
 	_test_set_drop_logic(testing)
 	_test_scene_create_node_inline_drop(testing)
 	_test_runtime_set_property_pipeline(testing)
@@ -175,6 +176,60 @@ static func _test_wrong_type_set_rejection(testing) -> void:
 	testing.ok(adj.has("warning"), "float→int truncation: carries the adjusted warning")
 	testing.eq(sprite2.hframes, 2, "float→int truncation: stored 2")
 	sprite2.free()
+
+	print("")
+
+
+# --- Compound-path SET_FAILED restores the prior value ---------------------
+# A wrong-type write through a colon path is rejected as SET_FAILED, and like the
+# no-colon path it leaves the property as it was: a bound setter that zeroed the
+# value is undone, and make_unique's copy is swapped back for the original.
+static func _test_compound_set_failure_restores(testing) -> void:
+	testing.begin("compound set failure restores")
+
+	# 1. Direct sub-resource branch: BoxShape3D.size zeroes a String.
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(3, 4, 5)
+	shape.shape = box
+	var direct: Dictionary = Helpers.set_property_compound(shape, "shape:size", "big")
+	testing.eq(direct.get("code", ""), "SET_FAILED", "sub-resource: code SET_FAILED")
+	testing.eq(box.size, Vector3(3, 4, 5), "sub-resource: prior RESTORED, not zeroed")
+
+	# 2. make_unique on an external resource: the failed write leaves the node on
+	#    the original resource, not the duplicate.
+	var external := BoxShape3D.new()
+	external.size = Vector3(3, 4, 5)
+	external.resource_path = "res://__property_edit_tests_external_box.tres"
+	shape.shape = external
+	var unique: Dictionary = Helpers.set_property_compound(shape, "shape:size", "big", true)
+	testing.eq(unique.get("code", ""), "SET_FAILED", "make_unique: code SET_FAILED")
+	testing.ok(shape.shape == external, "make_unique: node keeps the original resource")
+	testing.eq(external.size, Vector3(3, 4, 5), "make_unique: original untouched")
+	testing.ok(not unique.has("made_unique"), "make_unique: no copy reported")
+	shape.free()
+
+	# 3. Single-colon slash-path branch: a node whose _set handles "box/size" and
+	#    zeroes a wrong type, as an engine setter does.
+	var script := GDScript.new()
+	script.source_code = """extends Node
+var box: Resource = Resource.new()
+var size := Vector3(3, 4, 5)
+func _set(property: StringName, value: Variant) -> bool:
+	if property == &"box/size":
+		size = value if value is Vector3 else Vector3.ZERO
+		return true
+	return false
+func _get(property: StringName) -> Variant:
+	return size if property == &"box/size" else null
+"""
+	script.reload()
+	var slash_node := Node.new()
+	slash_node.set_script(script)
+	var slash: Dictionary = Helpers.set_property_compound(slash_node, "box:size", "big")
+	testing.eq(slash.get("code", ""), "SET_FAILED", "slash path: code SET_FAILED")
+	testing.eq(slash_node.get("size"), Vector3(3, 4, 5), "slash path: prior RESTORED, not zeroed")
+	slash_node.free()
 
 	print("")
 
