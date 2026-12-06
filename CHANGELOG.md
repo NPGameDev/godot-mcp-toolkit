@@ -80,6 +80,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `node_set_property` on a sub-resource path (`shape:size`) that fails with `SET_FAILED`
+  now leaves the property as it was, as a plain property already did. A wrong-type value
+  used to stay written as the zero the engine's setter made of it, with no undo entry to
+  take it back. With `make_unique`, the node also keeps its original resource rather than
+  the copy made for the failed write.
+  ([#159](https://github.com/NPGameDev/godot-mcp-toolkit/issues/159))
 - The toolkit now loads in a project that checks addon scripts for GDScript warnings
   (Exclude Addons off on Godot 4.2 to 4.5, or `res://addons` set to Include in Directory
   Rules on 4.6+): seven variables typed from a Variant value, which Godot treats as an
