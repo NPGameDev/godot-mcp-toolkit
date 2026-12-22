@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Set `GODOT_MCP_TOKEN_ROOT` in Godot's environment to store tokens under a
+  chosen directory. Each project path or worktree gets its own token file.
+  `GODOT_MCP_TOKEN_PATH` still takes precedence. When both variables are unset,
+  Toolkit uses the existing `user://` location.
+
 - The core of a self-update, built on
   [#125](https://github.com/NPGameDev/godot-mcp-toolkit/pull/125). A verified release can be
   unpacked a few files at a time and swapped in at editor exit by two folder renames under
