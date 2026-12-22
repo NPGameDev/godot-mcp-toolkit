@@ -559,3 +559,24 @@ is an Editor Setting that each Godot version keeps separately.
 ---
 
 *These are advanced tunables. If you're not sure, leave the defaults.*
+
+### Token storage root
+
+Set `GODOT_MCP_TOKEN_ROOT` in the environment that starts Godot, including
+the Project Manager if it launches the editor. The editor and its playtest
+process use the same inherited value. Leave it unset for accounts that should
+keep their normal `user://` layout.
+
+A nonempty `GODOT_MCP_TOKEN_PATH` still takes priority. Otherwise, a nonempty
+`GODOT_MCP_TOKEN_ROOT` puts the token at
+`<root>/addons/godot_mcp_toolkit/project_instance_<hash>/mcp_token`. The hash
+comes from the absolute project path, so each worktree gets its own token.
+When both variables are empty or unset, the token stays in `user://`.
+
+Use an absolute filesystem directory without `..` components. Toolkit creates
+the parent directory on write and reports an error if it cannot use the
+configured root. Give the editor account permission to create and replace
+files in its token directory, and grant read access only to the bridge
+accounts that need it. On Unix, arrange for the permissions to survive
+Godot's replacement of the token file. The registry publishes the absolute
+token path. The bridge discovers it as usual and needs no new setting.
