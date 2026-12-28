@@ -327,6 +327,9 @@ static func _redirect_chain(redirects: int) -> UpdateFixtures.LoopbackReleaseSer
 # Runs one fetch with the host variable set to `env_host`, polling `servers`, and returns its
 # outcome, or an empty dictionary when none came within the frame limit.
 static func _fetch(tree: SceneTree, servers: Array, env_host: String, url: String, size_limit: int, target_file: String = "") -> Dictionary:
+	# The engine charges a frame's whole length to the request's timeout, so a request made in
+	# the frame that follows a long synchronous stretch of tests can time out at once.
+	await tree.process_frame
 	var previous_host := UpdateFixtures.set_host(env_host)
 	var downloader := UpdateDownloader.new()
 	tree.root.add_child(downloader)

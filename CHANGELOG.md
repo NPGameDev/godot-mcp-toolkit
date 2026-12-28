@@ -80,6 +80,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The update badge's Store button opens the Asset Store tab on Godot 4.8, where it opened
+  the browser before.
+- `editor_screenshot` during play on Godot 4.8 goes back to the Game screen after the capture,
+  where it left the embedded game hidden before. The game window is still hidden for part
+  of the call, 65-93 ms measured on Windows.
 - The toolkit now loads in a project that checks addon scripts for GDScript warnings
   (Exclude Addons off on Godot 4.2 to 4.5, or `res://addons` set to Include in Directory
   Rules on 4.6+): seven variables typed from a Variant value, which Godot treats as an
