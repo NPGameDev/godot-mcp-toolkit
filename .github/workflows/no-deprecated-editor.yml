@@ -32,7 +32,7 @@ jobs:
           git clone --depth 1 --branch "$GODOT_TAG" https://github.com/godotengine/godot.git engine
           cd engine
           git log --oneline -1
-          scons platform=linuxbsd target=editor deprecated=no debug_symbols=no -j"$(nproc)"
+          scons platform=linuxbsd target=editor deprecated=no debug_symbols=no module_raycast_enabled=no -j"$(nproc)"
           mkdir -p ../engine-bin
           cp "bin/$BINARY" ../engine-bin/
       - run: chmod +x "engine-bin/$BINARY" && "engine-bin/$BINARY" --version
