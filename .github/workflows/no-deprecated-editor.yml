@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [main]
+        ref: [main, probe/no-deprecated-fix]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -71,3 +71,10 @@ jobs:
           timeout 600 "../engine-bin/$BINARY" --headless --path . --script test/run_unit_tests.gd > ../units.log 2>&1 || echo "units exit $?"
           grep -E "^=== |^  FAIL|Parse Error|Compile Error" ../units.log | head -60
           grep -qE "^=== ALL [0-9]+ PASSED" ../units.log
+      - uses: actions/checkout@v7
+        if: always()
+        with:
+          path: probe
+      - name: Switch main screens in the editor
+        if: always()
+        run: bash probe/switch_probe/run.sh "$PWD/toolkit" "$PWD/engine-bin/$BINARY"
