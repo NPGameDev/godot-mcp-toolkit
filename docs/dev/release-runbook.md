@@ -47,6 +47,11 @@ Fire each repo's `release.yml` through `workflow_dispatch` with `dry-run: true`.
 runs; publish and GH-Release steps skip. The dispatch input defaults to true, so a dispatch can
 never publish by accident.
 
+In the toolkit the rehearsal also runs the whole floor (`ci.yml`), with the apply-kill legs on macOS
+for every Godot version, which pull requests run on 4.7 only. The first such rehearsal took 50
+minutes, its slowest macOS row 38, so allow an hour. It must be green before you tag, and the tag
+run repeats it before it publishes.
+
 A rehearsal certifies the **pinned** sibling, not the two HEADs. If every behavioral leg fails
 identically, suspect a stale pin before suspecting the code.
 
@@ -278,8 +283,12 @@ commands as Phase 4, with the gate dispositions file and the pin flag:
 ```
 
 The toolkit script takes a version, the pin flag, `--dry-run` and the three non-interactive flags;
-`--verify` and `--with-sibling` are server-side. The gated workflow builds the zip, install-smokes
-it into a scratch project, and attaches it to the GH Release.
+`--verify` and `--with-sibling` are server-side. The gated workflow builds the zip and its update
+manifest, install-smokes the zip into a scratch project, checks the booted tree against the zip's
+release file list and the manifest, update-smokes the zip over the same tree one version older with a
+key made for the run, and attaches the zip and the manifest to the GH Release. The workflow does not
+sign the manifest; until a signature by a trusted release key sits beside it, the toolkit offers the
+release as links only (ADR 0029).
 
 The script prints the asset submission values at tag time (version, download commit SHA, zip name).
 Keep them on screen.
@@ -302,7 +311,7 @@ below:
 | Zip to upload | `https://github.com/NPGameDev/godot-mcp-toolkit/releases/download/v<ver>/godot-mcp-toolkit-<ver>.zip` | the CI-built zip, never a local build |
 | Legacy Asset Library, edit | https://godotengine.org/asset-library/asset/edit/23816 | version + full 40-char Download Commit; re-enters moderation |
 | Legacy Asset Library, public | https://godotengine.org/asset-library/asset/23816 | check the version after moderation |
-| Toolkit GitHub Release | `https://github.com/NPGameDev/godot-mcp-toolkit/releases/tag/v<ver>` | body leads with the merged changelog; zip attached |
+| Toolkit GitHub Release | `https://github.com/NPGameDev/godot-mcp-toolkit/releases/tag/v<ver>` | body leads with the merged changelog; zip and update manifest attached |
 | Server GitHub Release | `https://github.com/NPGameDev/godot-mcp-server/releases/tag/v<ver>` | body leads with the server's own CHANGELOG section |
 | npm | `https://www.npmjs.com/package/@npgamedev/godot-mcp-server/v/<ver>` | version, provenance badge, images |
 

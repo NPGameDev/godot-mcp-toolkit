@@ -14,8 +14,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unpacked a few files at a time and swapped in at editor exit by two folder renames under
   one journal, and the next start settles what a kill left. A kill between the two
   renames leaves no toolkit to start, with both copies whole in the update folder;
-  recovering from that comes later. No part of the plugin calls any of this yet, so this
-  version never updates itself.
+  the next start finishes it or puts the previous version back (see the entry
+  below), and the troubleshooting guide's
+  [The toolkit is off after an update](docs/troubleshooting.md#the-toolkit-is-off-after-an-update)
+  gives the steps for what it can't.
+- The toolkit can install its own updates. A new setup step asks whether it may,
+  and Project Settings → Mcp Toolkit → Updates → Install Mode keeps the answer:
+  `ask` (the default) offers each new release on the dock's badge, and `manual`
+  keeps the dock's links only. In `ask`, the editor can also offer a release in a
+  dialog when it starts, with Update, Later and Skip this version. The dialog
+  doesn't block the rest of the editor. The update's zip downloads only when you
+  click Update; before that the toolkit fetches only what it needs to check the
+  release: any trust document it lacks, then the release's manifest and
+  signature. The update comes from the toolkit's GitHub release and installs only
+  when the maintainer's signature on its manifest checks out. The toolkit
+  prepares it a few files at a time, then swaps it in when you close or restart
+  the editor. If the swap can't finish, the current version stays and the update
+  waits for the next close. If moving the current version back fails too, that
+  version is left in the update folder's backup; see
+  "The toolkit is off after an update" in the troubleshooting guide. Keep
+  Backup, under the same heading, keeps the previous version until the next
+  update is staged; turn it off to delete that copy once the update installs.
+  Major releases, releases that need a newer Godot, and a toolkit folder that is
+  a link or a git checkout get links only. Releases now ship an update manifest
+  beside the zip, and the zip's addon folder holds `release_files.sha256`, the
+  SHA-256 of every other file in the release, in `sha256sum` format, so
+  `sha256sum -c release_files.sha256` run inside `addons/godot_mcp_toolkit/` checks
+  an installed copy.
+- When an update has just been prepared in this session, Godot 4.4 and later
+  restart on their own if no script has unsaved edits, no game is running and no
+  open scene is untitled. Otherwise the badge says what to save and offers
+  Restart and Not now, and Not now leaves a Restart now button. Don't install
+  deletes the download and hides that version until a newer one. × hides a ready
+  update's badge until the next start, and the update still installs when you
+  close the editor. After the next start the badge says what happened, with
+  Release notes after an install. What's in this update, on the badge and in the
+  dialog, opens the release's changelog. A release found during the session also
+  gets a toast.
+- After a self-update, the toolkit moves the MCP server version in `.mcp.json` to
+  the one the new version is tested with. The pin moves when it is an exact version
+  that the previous toolkit recommended or that the toolkit last wrote on this
+  machine, no local server path is set, and the project doesn't set
+  `mcp_toolkit/server/version`. The update notice says what changed and has an Undo.
+  If `.mcp.json` can't be written, the notice says why and offers Update .mcp.json.
+  When the release names its server version and a pin would move, the update window
+  and the dock's badge say so before you click Update. The dock also warns when the
+  connected server is older than the recommended version, and when it is newer and a
+  newer toolkit is known, unless the project sets a server version or uses a local
+  server.
+- Self-update: if an update installs a version Godot cannot load, the next editor start
+  puts the previous version back by itself and asks you to restart. If the editor is
+  killed in the middle of an update, the next start finishes it or puts the previous
+  version back, then asks you to restart. On Godot 4.2, an update that moves one of the
+  toolkit's scripts asks for one more restart instead of leaving the toolkit silently
+  off. While an update is in progress, a hidden `addons/.godot_mcp_toolkit_recovery/`
+  folder and its `project.godot` entry appear; both go once the update is done. The MCP
+  file tools refuse paths inside that folder, and exports leave it out. Recovery covers
+  updates installed by 1.2.0 and later; the update to 1.2.0 itself is not covered.
 
 ### Changed
 
@@ -30,6 +85,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `editor_screenshot` during play on Godot 4.8 goes back to the Game screen after the capture,
   where it left the embedded game hidden before. The game window is still hidden for part
   of the call, 65-93 ms measured on Windows.
+- The toolkit now loads in a project that checks addon scripts for GDScript warnings
+  (Exclude Addons off on Godot 4.2 to 4.5, or `res://addons` set to Include in Directory
+  Rules on 4.6+): seven variables typed from a Variant value, which Godot treats as an
+  error by default, stopped it compiling.
 
 ## [1.1.2] - 2026-10-29
 

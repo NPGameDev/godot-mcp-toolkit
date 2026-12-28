@@ -6,8 +6,12 @@ nav_order: 2
 
 # Godot MCP Toolkit — Architecture
 
-> **Architecture as of `8a1496e`** — the runtime-autoload
-> identity/registration was split out of the plugin orchestrator into a pure-const leaf
+> **Architecture as of `3a34324`** — the toolkit installs its own updates: the `self_update/`
+> domain checks a release against its signed update manifest and the trust chain, stages it in
+> the update folder `addons/.godot_mcp_toolkit_update/`, and swaps it into the addon folder at
+> the editor's exit ([ADR 0029](#14-key-decisions-adrs); [§7](#7-plugin-lifecycle),
+> [§10](#10-security--trust-boundaries), [§12](#12-distribution)). Before that, at `8a1496e`, the
+> runtime-autoload identity/registration was split out of the plugin orchestrator into a pure-const leaf
 > (`core/autoload_identity.gd`) plus a behaviour module (`core/autoload_registration.gd`),
 > shared with the export-strip domain ([ADR 0013](#14-key-decisions-adrs)); listen ports gained
 > deterministic env-driven pin/band config (`transport/port_config.gd`, bind-exact-or-fail;
@@ -20,8 +24,7 @@ nav_order: 2
 > baseline unchanged from the cohesion refactor (thin orchestrators over
 > single-responsibility children; DDD domain folders such as `commands/`, `contract/`,
 > `transport/`, `registry/`, `extensions/`; the `Modules` preload registry + the `EditorAccess`
-> facade). Latest change — macOS `.mcp.json` emission reverted to bare npx (ADR 0018
-> supersedes 0017).
+> facade); `self_update/` is one more such domain.
 
 This document explains how the toolkit is built, for users and contributors who want to
 understand it without reading all 113 GDScript files. It covers the major subsystems and
@@ -121,6 +124,7 @@ below:
 | `extensions/` | third-party extension discovery, loading, hot-reload | [§8](#8-extension-system) |
 | `registry/` + `registry/store/` | multi-instance discovery (`projects.json`) | [§9](#9-multi-project-registry) |
 | `security/` | auth token, path guard, audit log, untrusted-content wrapping | [§10](#10-security--trust-boundaries) |
+| `self_update/` | the self-update: the trust chain and the release check, the download and the stage, the swap at editor exit and the settle at the next start (ADR 0029) | [§7](#7-plugin-lifecycle) |
 | `paths/`, `logging/`, `scene/`, `versioning/`, `ui/` | supporting services and the dock | throughout |
 
 ---
@@ -405,7 +409,7 @@ contract.
 (`scene.create` and the asset writers) return a `status` discriminator, so a blind
 retry is safe by default:
 
-<!-- data-depicts="addons/godot_mcp_toolkit/commands/scene_commands.gd addons/godot_mcp_toolkit/commands/resource_commands.gd addons/godot_mcp_toolkit/security/file_guard.gd addons/godot_mcp_toolkit/commands/editor_helpers.gd" data-verified="f63ae30" -->
+<!-- data-depicts="addons/godot_mcp_toolkit/commands/scene_commands.gd addons/godot_mcp_toolkit/commands/resource_commands.gd addons/godot_mcp_toolkit/security/file_guard.gd addons/godot_mcp_toolkit/commands/editor_helpers.gd" data-verified="ffe0ab2" -->
 ```mermaid
 flowchart TD
     create["create command with if_exists"] --> exists{"target exists?"}
@@ -415,7 +419,7 @@ flowchart TD
     pol -->|"fail"| ae["ALREADY_EXISTS"]
     pol -->|"replace"| repl["overwrite → status: replaced"]
 ```
-*Figure 8 — the idempotent create / if_exists decision · verified f63ae30*
+*Figure 8 — the idempotent create / if_exists decision · verified ffe0ab2*
 
 The shared `write_asset_with_settle` helper centralises the path-guard → extension-allowlist →
 `if_exists` → write → import-settle bracket for assets/textures/sounds, so the idempotency
@@ -508,7 +512,7 @@ identity (name/path pairs + the `autoload/<name>` = `*<path>` derivation) lives 
 leaf (`core/autoload_identity.gd`) that both the registration module and the export-strip plugin
 preload, so the two share one SSOT without coupling to each other.
 
-<!-- data-depicts="addons/godot_mcp_toolkit/plugin.gd addons/godot_mcp_toolkit/core/plugin_composer.gd addons/godot_mcp_toolkit/core/autoload_registration.gd addons/godot_mcp_toolkit/core/autoload_identity.gd addons/godot_mcp_toolkit/ui/mcp_json_write_flow.gd addons/godot_mcp_toolkit/ui/toolkit_dialog_presenter.gd addons/godot_mcp_toolkit/transport/builtin_command_registration.gd addons/godot_mcp_toolkit/transport/mcp_server.gd addons/godot_mcp_toolkit/transport/debug_session_tracker.gd addons/godot_mcp_toolkit/transport/debug_bridge.gd addons/godot_mcp_toolkit/core/remote_deploy_detector.gd" data-verified="1278cbd" -->
+<!-- data-depicts="addons/godot_mcp_toolkit/plugin.gd addons/godot_mcp_toolkit/core/plugin_composer.gd addons/godot_mcp_toolkit/core/autoload_registration.gd addons/godot_mcp_toolkit/core/autoload_identity.gd addons/godot_mcp_toolkit/ui/mcp_json_write_flow.gd addons/godot_mcp_toolkit/ui/toolkit_dialog_presenter.gd addons/godot_mcp_toolkit/transport/builtin_command_registration.gd addons/godot_mcp_toolkit/transport/mcp_server.gd addons/godot_mcp_toolkit/transport/debug_session_tracker.gd addons/godot_mcp_toolkit/transport/debug_bridge.gd addons/godot_mcp_toolkit/core/remote_deploy_detector.gd addons/godot_mcp_toolkit/self_update/update_installer.gd addons/godot_mcp_toolkit/self_update/update_lifecycle.gd addons/godot_mcp_toolkit/ui/mcp_json/server_pin_move.gd addons/godot_mcp_toolkit/self_update/recovery_files.gd addons/godot_mcp_toolkit/self_update/recovery/recovery_plugin.gd addons/godot_mcp_toolkit/self_update/recovery/recovery_journal.gd" data-verified="ffe0ab2" -->
 ```mermaid
 flowchart TD
     plugin["plugin.gd<br/>_enter_tree / _exit_tree (thin)"]
@@ -530,11 +534,20 @@ flowchart TD
     composer --> detect["PlaytestEndDetector"]
     composer --> start["server.start() + register in registry"]
     composer --> ui["write flow + dialog presenter<br/>(shared UI · ADR 0016)"]
-    composer --> upd["update check runner<br/>(plugin child · read by the dock's badge)"]
+    composer --> upd["update check runner<br/>(plugin child · read by the dock's badge and status panel)"]
+    composer --> inst["update installer<br/>(plugin child · follows the check runner ·<br/>settles the last exit at start · driven by the badge)"]
+    upd -->|"newer version"| inst
+    inst -->|"in place at staging · kept or removed at each start"| recov["recovery plugin<br/>(second EditorPlugin · addons/.godot_mcp_toolkit_recovery/ ·<br/>only while an update is in flight)"]
+    composer --> pin["server pin move<br/>(RefCounted · holds this start's outcome)"]
+    inst -->|"update_settled, connected before it enters the tree"| pin
     composer --> dock["dock UI"]
+    pin -->|"outcome and Undo for the badge's notice · preview line"| dock
+    plugin -->|"ask mode, at an editor start the wizard leaves free"| prompt["update prompt"]
+    pin -->|"preview line"| prompt
     plugin -.->|"_exit_tree → Handle.dispose() — reverse order"| composer
+    plugin -.->|"_exit_tree after dispose, unless disabling"| apply["UpdateLifecycle.apply_at_exit()<br/>(swaps a staged update in · never in a headless editor)"]
 ```
-*Figure 10 — plugin composition root · verified 1278cbd*
+*Figure 10 — plugin composition root · verified ffe0ab2*
 
 The composer builds in a behaviour-critical order: registry and server first, then the
 debug-session tracker and the debugger plugin that feeds it, then all built-in commands, then
@@ -542,8 +555,17 @@ extensions and their hot-reload watcher, the export-strip plugin and the remote-
 the user-path monitor (which re-homes `user://` paths when the project is
 renamed), the playtest-end detector, the server start + registry registration, then the shared
 `.mcp.json` write-flow + dialog presenter, the update check runner (a plugin child that checks for a
-newer toolkit version whether or not the dock is shown, and that the dock's update badge reads), and
-finally the dock. The write-flow and dialog
+newer toolkit version whether or not the dock is shown, and that the dock's update badge and status
+panel read), the
+update installer (a plugin child built after the runner because it follows the runner's newer version;
+in `_ready` it settles what the editor's last exit left, and the badge drives its
+download and staging; its own child, the release verifier (`self_update/release_verifier.gd`), walks
+the trust chain and checks a release's manifest and signature, and goes when the installer is freed),
+the server pin move (`ui/mcp_json/server_pin_move.gd`, a `RefCounted` that moves the toolkit's own
+`.mcp.json` pin after an update, C11 in the [contract](../dev/contract.md); the composer connects it to the
+installer's `update_settled` before the installer enters the tree, so the pin has moved before the
+badge first renders the update notice),
+and finally the dock, which receives the pin move for that notice and its offer's preview line. The write-flow and dialog
 presenter are **injected** into the dock, the tool menu, and the onboarding wizard alike — the
 dock consumes them like any other UI surface rather than acting as a service locator for them
 ([ADR 0016](#14-key-decisions-adrs)). One link runs back: once its UI is built, the dock hands the
@@ -552,7 +574,7 @@ dock, the presenter reads `.mcp.json` the way the badge does). `dispose()` rever
 `PlaytestCommands.clear_session_tracker()`, the reverse of handing the debug-session tracker to `PlaytestCommands.register`; it drops the tracker only after the debugger plugin, the debugger log reader and the remote-deploy detector that hold it are gone, and last clears the response limits' env
 overrides (`core/response_limits.gd`), static state that would otherwise outlive a plugin reload;
 teardown uses **immediate (not deferred)
-`free()`** throughout — for the dock control, the update check runner, the dialog presenter's dialogs, and the server, and
+`free()`** throughout — for the dock control, the update installer (before the runner it follows), the update check runner, the dialog presenter's dialogs, and the server, and
 (in `plugin.gd`'s own `_exit_tree`) for the tool menu and the onboarding wizard — so nothing
 outlives ObjectDB's exit-time leak check. The one exception is the `EditorDock` wrapper that holds
 the dock on 4.6+: it holds no GDScript, and the editor still reads a removed dock in a deferred
@@ -571,6 +593,37 @@ outlives the plugin. The project-wide `mcp_toolkit/server/version` key is regist
 ProjectSettings. Disabling the plugin (not a reload) scrubs every `mcp_toolkit/*` ProjectSettings key,
 that one included, and hands the machine-wide EditorSettings prompt, `local_path` among its keys, to a
 detached `DisableCleanupCoordinator` that outlives the plugin.
+
+`plugin.gd` also carries the self-update's two ends. After the deferred onboarding call, in the `ask`
+install mode, it opens the update prompt when the installer holds a verified release, unless the
+wizard is open or the plugin was enabled mid-session, and passes it the handle's pin move, which
+supplies the prompt's line about the pin. The prompt is a non-exclusive window: on 4.4+
+the editor reparents its own progress and save dialogs under the last exclusive window, and closing
+that window would free them with it. When the wizard reports its update-install
+step seen, it has the installer decide again, since the consent gate reads that step. At exit, once
+`dispose()` has freed the graph, `_exit_tree` calls `UpdateLifecycle.apply_at_exit()`, which swaps a
+staged update into the addon folder while nothing can reload those files. A headless editor neither
+settles nor applies (`self_update/update_lifecycle.gd`), and a disable skips the apply:
+`_disable_plugin()` sets a flag first, has the installer call off a running download or stage, then
+clears the update journal and removes the recovery plugin, so a staged update is dropped with its
+files instead of being installed into a plugin being removed.
+
+While an update is in flight the project holds a second editor plugin, the recovery plugin. Its
+template ships inside the toolkit (`self_update/recovery/`). Before the journal says `staged`, the
+installer copies it to `res://addons/.godot_mcp_toolkit_recovery/`, enables it and saves its entry in
+`project.godot` (`self_update/recovery_files.gd`); the Plugins list and the editor's scan skip a dot
+folder, and the editor still starts the plugin from that saved entry. After each start's settle the
+installer keeps it in place while the journal is `staged` or `applying`, or `applied` to a version
+other than the one running, and removes it otherwise (a headless editor changes nothing). When the
+settle finds an `applying` journal stamped within 60 seconds of now, either way, another editor's
+exit may still be applying, so the installer settles nothing, offers no install and holds
+`update_settled` until a timer runs the settle again past that window. The recovery plugin loads
+nothing from the toolkit's folder. A settle delay after the editor's first scan, when the toolkit is
+not enabled, it finishes or rolls back an apply a kill stopped, or puts the backup back over a
+version that did not load, then asks for a restart. When the toolkit is enabled but never started
+(Godot 4.2, after an update that moves a global class) it moves nothing and asks for one more
+restart; when it cannot set things right it shows the manual steps
+(`self_update/recovery/recovery_plugin.gd`, its decisions in `recovery_journal.gd`).
 
 The debugger's session state lives in `transport/debug_session_tracker.gd`, a `RefCounted` the
 unit runner can build headless: whether a game is attached and stopped at a break, the error
@@ -713,7 +766,7 @@ The toolkit assumes a **single local user with a human at the editor**; the boun
 localhost + token, not a defence against an adversary who can already write project files.
 Within that model, several layers keep an LLM's requests honest.
 
-<!-- data-depicts="addons/godot_mcp_toolkit/security/auth.gd addons/godot_mcp_toolkit/security/file_guard.gd addons/godot_mcp_toolkit/security/audit.gd addons/godot_mcp_toolkit/security/untrusted.gd addons/godot_mcp_toolkit/security/scrubber.gd addons/godot_mcp_toolkit/transport/mcp_toolkit_command_registry.gd" data-verified="f63ae30" -->
+<!-- data-depicts="addons/godot_mcp_toolkit/security/auth.gd addons/godot_mcp_toolkit/security/file_guard.gd addons/godot_mcp_toolkit/security/audit.gd addons/godot_mcp_toolkit/security/untrusted.gd addons/godot_mcp_toolkit/security/scrubber.gd addons/godot_mcp_toolkit/transport/mcp_toolkit_command_registry.gd addons/godot_mcp_toolkit/self_update/release_signature.gd addons/godot_mcp_toolkit/self_update/trust_chain.gd addons/godot_mcp_toolkit/self_update/embedded_trust_document.gd addons/godot_mcp_toolkit/self_update/release_manifest.gd addons/godot_mcp_toolkit/self_update/release_file_list.gd addons/godot_mcp_toolkit/self_update/release_archive.gd addons/godot_mcp_toolkit/self_update/release_assets.gd addons/godot_mcp_toolkit/self_update/update_downloader.gd addons/godot_mcp_toolkit/self_update/install_guards.gd addons/godot_mcp_toolkit/self_update/install_mode.gd addons/godot_mcp_toolkit/self_update/update_installer.gd addons/godot_mcp_toolkit/self_update/update_applier.gd addons/godot_mcp_toolkit/core/consent.gd addons/godot_mcp_toolkit/self_update/recovery_files.gd" data-verified="ffe0ab2" -->
 ```mermaid
 flowchart TD
     llm["LLM-authored request"] --> token{"valid token?<br/>(first frame)"}
@@ -721,19 +774,20 @@ flowchart TD
     token -->|yes| filter["server-authoritative read-only filter<br/>(tools/list)"]
     filter --> audit["Audit.log_call — params hashed"]
     audit --> guard["FileGuard.resolve_safe / resolve_safe_delete / resolve_safe_user"]
-    guard --> deny["deny ..-traversal, plugin source dir, update folder,<br/>token & audit files (any case or alias spelling),<br/>reserved paths on delete"]
+    guard --> deny["deny ..-traversal, plugin source dir, update and recovery folders,<br/>token & audit files (any case or alias spelling),<br/>reserved paths on delete"]
     deny --> handler["command handler"]
     handler --> wrap["read paths → Untrusted.wrap + Scrubber.scrub"]
 ```
-*Figure 13 — request trust boundaries · verified f63ae30*
+*Figure 13 — request trust boundaries · verified ffe0ab2*
 
 - **FileGuard** (`security/file_guard.gd`) is the path keystone: `resolve_safe` confines writes
   to `res://` (rejecting `..` traversal and absolute OS paths via a globalize → simplify →
   re-verify pass, and an absolute path right after the scheme, such as `res:///…`, by a
   prefix check on the `res:///` or `user:///` start), and refuses the toolkit's own source and
   the self-update's folder, `res://addons/.godot_mcp_toolkit_update/` (`is_update_folder`),
-  which holds the staged release, the backup and the journal (the self-update itself does not
-  come through this guard); the file deletes (`file.delete`,
+  which holds the staged release, the backup and the journal, and the recovery plugin's folder,
+  `res://addons/.godot_mcp_toolkit_recovery/` (`is_recovery_folder`), whose scripts the next
+  editor start runs (the self-update itself does not come through this guard); the file deletes (`file.delete`,
   `resource.delete`, `scene.delete`, `script.delete`, through `delete_res_file`) remove only
   the project-relative path `project_relative_path` returns, and answer `PATH_DENIED` when it
   has none; `resolve_safe_delete` adds, for `file.delete`, `folder.delete`,
@@ -762,6 +816,38 @@ flowchart TD
   breakout). Console text, a running game's log and save-file text also run through
   `Scrubber`, which redacts secrets before they reach the LLM; script text is never scrubbed.
   This applies to read paths only, never to writes or binary.
+- **The self-update** ([ADR 0029](#14-key-decisions-adrs)) is the one path that writes what it
+  downloads into the project, and what it writes is the toolkit's own code, so it trusts the
+  signature, not the host. A release counts only when its update manifest is signed by a release
+  key the latest trust document lists (`self_update/release_signature.gd`). The chain starts at
+  the document the installed release embeds (`self_update/embedded_trust_document.gd`); each next
+  document must be signed by enough of the previous one's root keys, and the ones accepted are
+  stored per machine in the OS's data folder, outside the project, and verified again from the
+  embedded one on every load (`self_update/trust_chain.gd`; the procedures are in
+  [`docs/dev/trust-chain.md`](../dev/trust-chain.md)). The manifest pins the zip by size and
+  SHA-256 and names the oldest Godot the release runs on (`self_update/release_manifest.gd`); the
+  file list inside the zip, `release_files.sha256`, says what the stage must hold
+  (`self_update/release_file_list.gd`), and `self_update/release_archive.gd` refuses a zip with an
+  entry outside the addon folder or a file the list does not name. Every URL is built from the
+  version or the document's number alone (`self_update/release_assets.gd`), and
+  `self_update/update_downloader.gd` follows each redirect by hand, over HTTPS, only to
+  `github.com` or a `githubusercontent.com` host other than `raw.githubusercontent.com`, at most
+  five hops; that narrows where a request goes, while the signature and hash decide what is used.
+  The installer offers to install a release, rather than link to it, only when the consent gate allows it (`may_install_updates` in
+  `core/consent.gd`: the update check may run, the setup step that explains installing has been
+  seen, and `mcp_toolkit/updates/install_mode` reads `ask`, `self_update/install_mode.gd`) and the
+  installed release embeds a readable trust document; the zip downloads only once the user clicks
+  Update. A major release never installs, nor does one that needs a
+  newer Godot, nor any into the toolkit's own repository, a linked addon folder, a git checkout or
+  submodule, or a headless editor (`self_update/install_guards.gd`,
+  `self_update/update_installer.gd`). At the editor's exit the applier checks again, offline and
+  from the stored chain, the guards, the signature, the engine floor, the zip's hash, that the
+  version is newer and the zip's layout against its list, before its two renames
+  (`self_update/update_applier.gd`); it also waits while the `project.godot` on disk does not
+  enable the recovery plugin, which puts the backup back if the new version does not load. That
+  plugin is copied from the running toolkit's own folder, never from the stage
+  (`self_update/recovery_files.gd`). The tools cannot reach the staged files or the recovery
+  plugin: FileGuard refuses both folders, above.
 
 ---
 
@@ -791,7 +877,18 @@ The two repos ship through **different channels** so users never fetch what they
 - **Toolkit** → the **Godot Asset Library** (the GitHub archive) plus a GitHub-Releases zip
   built by `scripts/build-plugin-release.{ps1,sh}`. The package contains **only** the
   `addons/godot_mcp_toolkit/` subtree — which is why this `docs/` folder, the ADRs, and the dev
-  docs never reach end users. `plugin.cfg` declares the version and the `plugin.gd` entry point;
+  docs never reach end users. The Releases zip also holds the release file list,
+  `addons/godot_mcp_toolkit/release_files.sha256` (one SHA-256 and path per file, sorted, in the
+  format `sha256sum -c` checks), and the release publishes the **update manifest**,
+  `godot-mcp-toolkit-<version>.update.json`, beside it: the manifest pins the zip by size and
+  SHA-256 and names the oldest Godot it runs on. Both build scripts write the two
+  (`scripts/lib/release_files.sh` for the bash one), but only the bash build's manifest, the one
+  `.github/workflows/release.yml` builds, is ever signed. The workflow checks the booted tree
+  against the list and the manifest against the zip (`scripts/check_release_files.sh`), then
+  attaches the zip and the manifest to the GitHub Release; the maintainer adds the signature,
+  `godot-mcp-toolkit-<version>.update.json.sig`, with `scripts/sign-release.sh`, outside the
+  workflow. The self-update reads all three ([§10](#10-security--trust-boundaries)).
+  `plugin.cfg` declares the version and the `plugin.gd` entry point;
   `icon.png` at the repo root is the Asset Library listing icon, and the repo-root `icon.svg` is the
   dogfood project's own icon (`project.godot` `config/icon`). The addon carries a separate
   `addons/godot_mcp_toolkit/icon.svg`, which is the one that ships inside the package.
@@ -859,6 +956,7 @@ ones most relevant to this document:
 | [0018](../adr/0018-macos-launch-minimize.md) | Minimize the macOS `.mcp.json` emission — revert to bare npx (supersedes 0017) | [§3](#3-transport--connection), [§7](#7-plugin-lifecycle) |
 | [0027](../adr/0027-setup-steps-by-id-in-a-versioned-file.md) | Setup steps keyed by id, recorded when left, in a versioned file | [§7](#7-plugin-lifecycle) |
 | [0028](../adr/0028-order-export-strip-before-gdscript-tokenizer.md) | Order the export strip before the GDScript tokenizer (supersedes 0006) | [§2](#2-the-editorruntime-split), [§12](#12-distribution) |
+| [0029](../adr/0029-self-update-applies-at-editor-exit.md) | The toolkit installs its own updates at editor exit, from a signed manifest | [§7](#7-plugin-lifecycle) |
 
 ---
 

@@ -172,24 +172,30 @@ pin, so pinned configs pick the fix up; a server-internal patch needs no toolkit
 
 Releasing is **not** a naive "tag → publish". Both repos' release workflows
 (`.github/workflows/release.yml`) are **gated on the full cross-version
-behavioral matrix**, and a red matrix leg **blocks the release** — that is the
-design, not a failure of the release script.
+behavioral matrix** (the toolkit also on the whole floor), and a red matrix or
+floor leg **blocks the release** — that is the design, not a failure of the
+release script.
 
 When you push a `v*` tag:
 
 1. `release.yml` calls `cross-version.yml` (via `workflow_call`) as a
    `behavioral` job — the whole two-editor matrix (GDScript + .NET/mono editors,
-   Godot 4.2 through 4.7) runs first, against the pinned sibling.
+   Godot 4.2 through 4.7) runs first, against the pinned sibling. The toolkit's
+   `release.yml` also calls `ci.yml` as a `floor` job, with the macOS apply-kill
+   rows, and waits on it too.
 2. **Server:** the package-shape gate runs — `npm pack` (materializes the exact
    tarball), `publint` (lints the package for publish-time footguns), and
    generated-docs freshness (both `docs:api` **and** `docs:tools`, so a stale
    tool reference reddens the gate). Then `npm publish` + a GitHub Release.
-3. **Toolkit:** the release zip is built, and a **zip install-smoke** boots a
-   headless 4.7 editor against the unzipped artifact. Then a GitHub Release with
-   the zip attached.
+3. **Toolkit:** the release zip and its update manifest are built, and a **zip
+   install-smoke** boots a headless 4.7 editor against the unzipped artifact. The
+   booted tree is checked against the zip's release file list and the manifest,
+   and an **update-smoke** installs the zip through the self-update. Then a
+   GitHub Release with the zip and the update manifest attached.
 
-The publish / GH-Release / zip steps `needs:` the behavioral job, so they run
-**only** if the matrix is green.
+The publish / GH-Release / zip steps `needs:` the behavioral job and the `floor`
+job (`ci.yml` with the macOS apply-kill rows), so they run **only** if both are
+green.
 
 **Push with an explicit refspec** — `git push origin main vX.Y.Z`. Do not use
 `git push --follow-tags`: that flag pushes *every* reachable unpushed annotated
@@ -199,9 +205,9 @@ tag, so a stray experimental `v*` tag would ride along and fire the release gate
 
 **Before creating a tag, rehearse the release workflow.** Trigger `release.yml`
 via `workflow_dispatch` with its `dry-run` input left at its default (`true`).
-This runs everything — the called behavioral matrix and the package-shape /
-zip-build gates — but skips `npm publish` and GH-Release creation. Require it
-green before you cut the tag.
+This runs everything — the called behavioral matrix and the whole floor, and the
+package-shape / zip-build gates — but skips `npm publish` and GH-Release
+creation. Require it green before you cut the tag.
 
 **Re-run escape hatch.** If a tag push fails transiently *after* the tag is
 created, the deliberate recovery is to **dispatch `release.yml` on the tag ref
@@ -361,8 +367,10 @@ these). Run them **from a maintainer machine**, never scripted in CI.
 deleting a release burns its tag name forever — and rollback becomes
 patch-forward only.)
 
-**AssetLib / Asset Store.** Submit an **edit** repointing the Download Commit at
-the previous or fixed SHA.
+**AssetLib / Asset Store.** On the legacy AssetLib, submit an **edit**
+repointing the Download Commit at the previous or fixed SHA. The Asset Store
+takes an uploaded zip, so upload the fixed release's CI-built zip as a new
+version.
 
 **Independent-versioning consequence.** A botched release patches **only its own
 repo** — each side versions independently. The sibling is dragged in **only** if
@@ -382,12 +390,14 @@ transition:
   Godot 4.2–4.6 still browse the *legacy* AssetLib tab in-editor, so keep the
   listing current while it accepts submissions.
 
-For a release **update** on either surface, submit a new **Version** with the new
-full **Download Commit SHA** (the toolkit's tagged commit — `git rev-parse
-vX.Y.Z`). A legacy AssetLib edit re-enters moderation and can take days; plan for
-that latency. The `release.sh` script prints the three form values (version,
-Download Commit SHA, zip name `godot-mcp-toolkit-<ver>.zip`) at tag time so the
-submission is transcription, not archaeology.
+For a release **update**, the Asset Store takes a new **Version** with the
+CI-built zip uploaded (the one attached to the GitHub Release, never a local
+build), and the legacy AssetLib takes an edit with the new full **Download
+Commit SHA** (the toolkit's tagged commit — `git rev-parse vX.Y.Z`). A legacy
+AssetLib edit re-enters moderation and can take days; plan for that latency.
+The `release.sh` script prints the three form values (version, Download Commit
+SHA, zip name `godot-mcp-toolkit-<ver>.zip`) at tag time so the submission is
+transcription, not archaeology.
 
 Both listing descriptions quote tool counts, and nothing in CI checks them — the
 catalogue gate guards the code, not store copy. Re-run `godot-mcp-server
