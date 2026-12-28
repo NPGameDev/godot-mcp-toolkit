@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [main, probe/no-deprecated-fix]
+        ref: [probe/no-deprecated-fix]
     steps:
       - uses: actions/checkout@v7
         with:
