@@ -28,6 +28,7 @@ static func run(testing) -> void:
 	_test_refresh_follows_settings(testing)
 	_test_settings_changed_hook(testing)
 	_test_range_hints(testing)
+	_test_limits_show_their_unit(testing)
 
 
 # --- refresh() repaints every control; the checkbox fires no toggled ---------
@@ -171,6 +172,18 @@ static func _test_range_hints(testing) -> void:
 			"scene_lease_ttl_ms is registered and stays unhinted (not clamped)")
 	testing.eq(int(lease_ttl_info.get("type", -1)), TYPE_INT,
 			"scene_lease_ttl_ms registers as int")
+	print("")
+
+
+static func _test_limits_show_their_unit(testing) -> void:
+	testing.begin("Dock limits: each spin box shows its unit")
+	var limits := DockLimitsSection.new()
+	var units: Array[String] = []
+	for found: Node in limits.find_children("*", "SpinBox", true, false):
+		var spinbox: SpinBox = found
+		units.append(spinbox.get_line_edit().text.get_slice(" ", 1))
+	limits.free()
+	testing.eq(units, ["KB", "KB", "KB"], "the three limits")
 	print("")
 
 

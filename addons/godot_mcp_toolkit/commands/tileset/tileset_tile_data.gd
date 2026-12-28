@@ -342,6 +342,21 @@ static func _apply_navigation_polygon(
 	return ""
 
 
+## Sets the first occluder of [param td] on [param layer], or clears it when
+## [param occluder] is null.
+##
+## Godot 4.4 gave a tile several occluders per layer, and an editor built without
+## deprecated APIs lacks the single-occluder method, so the newer ones are used wherever
+## they exist.
+static func set_tile_occluder(td: TileData, layer: int, occluder: OccluderPolygon2D) -> void:
+	if not td.has_method("set_occluder_polygon"):
+		td.call("set_occluder", layer, occluder)
+		return
+	if int(td.call("get_occluder_polygons_count", layer)) == 0:
+		td.call("add_occluder_polygon", layer)
+	td.call("set_occluder_polygon", layer, 0, occluder)
+
+
 static func _apply_occlusion_polygon(
 	td: TileData, tile: Dictionary, tile_size: Vector2i
 ) -> String:
@@ -352,9 +367,9 @@ static func _apply_occlusion_polygon(
 			"full":
 				var op := OccluderPolygon2D.new()
 				op.polygon = _IO.build_full_tile_polygon(tile_size)
-				td.set_occluder(occ_layer, op)
+				set_tile_occluder(td, occ_layer, op)
 			"none":
-				td.set_occluder(occ_layer, null)
+				set_tile_occluder(td, occ_layer, null)
 			_:
 				return "unknown occlusion_polygon shorthand: %s" % val
 	elif typeof(val) == TYPE_ARRAY:
@@ -364,7 +379,7 @@ static func _apply_occlusion_polygon(
 			if typeof(pt) == TYPE_DICTIONARY:
 				verts.append(Vector2(float(pt.get("x", 0)), float(pt.get("y", 0))))
 		op.polygon = verts
-		td.set_occluder(occ_layer, op)
+		set_tile_occluder(td, occ_layer, op)
 	else:
 		return "occlusion_polygon must be string or Array[{x,y}]"
 	return ""

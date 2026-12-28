@@ -119,13 +119,22 @@ func _add_limit_field(
 	spinbox.min_value = bounds[0]
 	spinbox.max_value = bounds[1]
 	spinbox.step = bounds[2]
-	spinbox.suffix = "KB"
+	_show_unit(spinbox, "KB")
 	spinbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spinbox.value_changed.connect(on_changed)
 	row.add_child(spinbox)
 	_spinboxes[key] = spinbox
 	_field_names[key] = field_name
 	return spinbox
+
+
+# Shows unit after the spin box's number. SpinBox.format replaced suffix in Godot 4.8, and an
+# editor built without deprecated APIs has no suffix, so each is set by name.
+func _show_unit(spinbox: SpinBox, unit: String) -> void:
+	if "format" in spinbox:
+		spinbox.set("format", "%s " + unit)
+	else:
+		spinbox.set("suffix", unit)
 
 
 func _repaint_spinbox(spinbox: SpinBox, key: String) -> void:

@@ -6,6 +6,10 @@ const Modules := preload("res://addons/godot_mcp_toolkit/core/modules.gd")
 const FileGuard = Modules.FileGuard
 const Helpers = Modules.CommandHelpers
 
+# SpriteFrames.LOOP_NONE and LOOP_LINEAR, which Godot has from 4.7 on.
+const _LOOP_NONE := 0
+const _LOOP_LINEAR := 1
+
 
 static func register(registry: MCPToolkitCommandRegistry, _server: Node) -> void:
 	registry.add("spriteframes.create", func(p: Dictionary) -> Dictionary:
@@ -62,7 +66,7 @@ static func _cmd_create(parameters: Dictionary) -> Dictionary:
 
 		sf.add_animation(anim_name)
 		sf.set_animation_speed(anim_name, fps)
-		sf.set_animation_loop(anim_name, loop)
+		set_loop(sf, anim_name, loop)
 
 		if typeof(frames_raw) == TYPE_ARRAY:
 			for frame_raw in frames_raw:
@@ -133,7 +137,7 @@ static func _cmd_edit(parameters: Dictionary) -> Dictionary:
 				sf.set_animation_speed(anim_name, float(fps_raw))
 			var loop_raw = parameters.get("loop", null)
 			if loop_raw != null:
-				sf.set_animation_loop(anim_name, bool(loop_raw))
+				set_loop(sf, anim_name, bool(loop_raw))
 
 		"remove_animation":
 			if anim_name.is_empty():
@@ -188,7 +192,7 @@ static func _cmd_edit(parameters: Dictionary) -> Dictionary:
 			var loop_val = parameters.get("loop", null)
 			if loop_val == null:
 				return MCPToolkitError.fail("INVALID_PARAMS", "loop is required for set_loop")
-			sf.set_animation_loop(anim_name, bool(loop_val))
+			set_loop(sf, anim_name, bool(loop_val))
 
 		"reorder_frames":
 			if anim_name.is_empty():
@@ -296,7 +300,7 @@ static func _cmd_from_spritesheet(parameters: Dictionary) -> Dictionary:
 
 		sf.add_animation(anim_name)
 		sf.set_animation_speed(anim_name, fps)
-		sf.set_animation_loop(anim_name, loop)
+		set_loop(sf, anim_name, loop)
 
 		for col_idx in range(start_col, start_col + frame_count):
 			var atlas := AtlasTexture.new()
@@ -359,6 +363,25 @@ static func _load_frame(frame_raw) -> Dictionary:
 	return {"texture": tex, "duration": duration}
 
 
+## Sets whether [param animation] of [param frames] loops.
+##
+## Godot 4.7 replaced the loop flag with a loop mode, and an editor built without
+## deprecated APIs lacks the flag's methods, so the mode is used wherever it exists.
+static func set_loop(frames: SpriteFrames, animation: StringName, loop: bool) -> void:
+	if frames.has_method("set_animation_loop_mode"):
+		frames.call("set_animation_loop_mode", animation, _LOOP_LINEAR if loop else _LOOP_NONE)
+	else:
+		frames.call("set_animation_loop", animation, loop)
+
+
+## Returns whether [param animation] of [param frames] loops, read as [method set_loop]
+## writes it: a ping-pong animation counts as not looping, as the engine's flag reports it.
+static func is_looping(frames: SpriteFrames, animation: StringName) -> bool:
+	if frames.has_method("get_animation_loop_mode"):
+		return int(frames.call("get_animation_loop_mode", animation)) == _LOOP_LINEAR
+	return bool(frames.call("get_animation_loop", animation))
+
+
 static func _build_list(sf: SpriteFrames) -> Dictionary:
 	var anims := []
 	for anim_name in sf.get_animation_names():
@@ -366,6 +389,6 @@ static func _build_list(sf: SpriteFrames) -> Dictionary:
 			"name": str(anim_name),
 			"frame_count": sf.get_frame_count(anim_name),
 			"fps": sf.get_animation_speed(anim_name),
-			"loop": sf.get_animation_loop(anim_name),
+			"loop": is_looping(sf, anim_name),
 		})
 	return MCPToolkitSuccess.ok({"animations": anims})
