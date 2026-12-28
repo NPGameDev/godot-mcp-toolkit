@@ -80,6 +80,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The toolkit now loads in a Godot built without deprecated APIs (`deprecated=no`), as Gentoo
+  builds it by default. Three scripts named classes and methods that such a build leaves out,
+  so nothing loaded. Reported by @Tapchicoma
+  ([#162](https://github.com/NPGameDev/godot-mcp-toolkit/issues/162)).
 - The update badge's Store button opens the Asset Store tab on Godot 4.8, where it opened
   the browser before.
 - `editor_screenshot` during play on Godot 4.8 goes back to the Game screen after the capture,

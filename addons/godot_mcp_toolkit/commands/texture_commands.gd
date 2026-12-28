@@ -61,7 +61,7 @@ static func _cmd_generate(parameters: Dictionary) -> Dictionary:
 	var cell_size: int = maxi(1, int(parameters.get("cell_size", maxi(8, mini(width, height) / 8))))
 
 	# --- Build the image ---
-	var image := Image.create(width, height, false, Image.FORMAT_RGBA8)
+	var image := blank_image(width, height)
 	image.fill(background_color)
 	_draw_shape(image, shape, fill_color, outline_color, outline_width, background_color, cell_size, direction)
 
@@ -109,6 +109,17 @@ static func _cmd_generate(parameters: Dictionary) -> Dictionary:
 
 
 # -- Drawing ------------------------------------------------------------------
+
+
+## A transparent RGBA8 image of [param width] by [param height] pixels.
+##
+## Built from zeroed bytes because no constructor serves every editor:
+## [code]Image.create_empty[/code] is Godot 4.3+, and [code]Image.create[/code] is missing
+## from an editor built without deprecated APIs.
+static func blank_image(width: int, height: int) -> Image:
+	var bytes := PackedByteArray()
+	bytes.resize(width * height * 4)
+	return Image.create_from_data(width, height, false, Image.FORMAT_RGBA8, bytes)
 
 
 static func _draw_shape(

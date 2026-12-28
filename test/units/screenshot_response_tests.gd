@@ -10,6 +10,7 @@ extends RefCounted
 ## inline downscales, and the two save-path rejections (non-.png, disallowed prefix).
 
 const ScreenshotResponse := preload("res://addons/godot_mcp_toolkit/contract/screenshot_response.gd")
+const TextureCommands := preload("res://addons/godot_mcp_toolkit/commands/texture_commands.gd")
 
 # The editor context's save-path allowlist; the runtime context is user:// only.
 const _EDITOR_PREFIXES := ["res://", "user://screenshots/"]
@@ -31,7 +32,7 @@ static func run(testing) -> void:
 
 # A tiny real PNG so persistence and byte counts are exercised, not stubbed.
 static func _sample_png() -> PackedByteArray:
-	var image := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	var image := TextureCommands.blank_image(4, 4)
 	image.fill(Color.RED)
 	return image.save_png_to_buffer()
 
@@ -39,7 +40,7 @@ static func _sample_png() -> PackedByteArray:
 # A smaller real PNG standing in for a downscaled inline buffer — a distinct byte
 # size from _sample_png so the disk-vs-inline buffers are distinguishable.
 static func _tiny_png() -> PackedByteArray:
-	var image := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	var image := TextureCommands.blank_image(2, 2)
 	image.fill(Color.BLUE)
 	return image.save_png_to_buffer()
 

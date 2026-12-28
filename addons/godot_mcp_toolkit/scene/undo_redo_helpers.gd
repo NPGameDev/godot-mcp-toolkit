@@ -75,7 +75,7 @@ func _tilemap_apply_batch(node: Node, layer: int, cells: Array) -> void:
 		if is_layer:
 			node.set_cell(coord, source_id, atlas, alternative)
 		else:
-			(node as TileMap).set_cell(layer, coord, source_id, atlas, alternative)
+			node.set_cell(layer, coord, source_id, atlas, alternative)
 
 
 ## Set a compound-path property (colon-chain or slash) on a node.
@@ -117,4 +117,4 @@ func _tilemap_restore_batch(node: Node, layer: int, before_state: Array) -> void
 		if is_layer:
 			node.set_cell(coord, source_id, atlas, alternative)
 		else:
-			(node as TileMap).set_cell(layer, coord, source_id, atlas, alternative)
+			node.set_cell(layer, coord, source_id, atlas, alternative)

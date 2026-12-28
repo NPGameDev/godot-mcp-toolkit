@@ -131,28 +131,28 @@ static func _test_texture_generate(testing) -> void:
 	var clear := Color(0, 0, 0, 0)
 
 	# Solid fill covers everything.
-	var solid := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	var solid := TextureCommands.blank_image(16, 16)
 	solid.fill(clear)
 	TextureCommands._draw_shape(solid, "solid", red, clear, 0, clear, 4, "right")
 	testing.ok(solid.get_pixel(8, 8) == red, "solid fill: center red")
 	testing.ok(solid.get_pixel(0, 0) == red, "solid fill: corner red (covers all)")
 
 	# Circle fill on transparent background.
-	var circ := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	var circ := TextureCommands.blank_image(16, 16)
 	circ.fill(clear)
 	TextureCommands._draw_shape(circ, "circle", red, clear, 0, clear, 4, "right")
 	testing.ok(circ.get_pixel(8, 8) == red, "circle fill: center red")
 	testing.ok(circ.get_pixel(0, 0).a == 0.0, "circle: corner transparent (background)")
 
 	# Hollow shape: transparent fill + opaque outline → interior clear, band is outline.
-	var hollow := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	var hollow := TextureCommands.blank_image(16, 16)
 	hollow.fill(clear)
 	TextureCommands._draw_shape(hollow, "solid", clear, blue, 2, clear, 4, "right")
 	testing.ok(hollow.get_pixel(0, 0) == blue, "hollow solid: border blue (outline band)")
 	testing.ok(hollow.get_pixel(8, 8).a == 0.0, "hollow solid: interior transparent (no fill)")
 
 	# Checkerboard alternates fill / background.
-	var checker := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	var checker := TextureCommands.blank_image(16, 16)
 	checker.fill(clear)
 	TextureCommands._draw_shape(checker, "checkerboard", red, clear, 0, clear, 8, "right")
 	testing.ok(checker.get_pixel(0, 0) == red, "checkerboard: cell (0,0) fill")

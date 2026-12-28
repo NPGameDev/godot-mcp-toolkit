@@ -27,7 +27,7 @@ enum CaptureRequest { STANDARD, NODE_2D, NODE_3D }
 const Modules := preload("res://addons/godot_mcp_toolkit/core/modules.gd")
 const Helpers = Modules.CommandHelpers
 
-## Main-screen names as [method EditorInterface.set_main_screen_editor] takes them.
+## Main-screen names as the editor knows them, untranslated.
 const SCREEN_2D := "2D"
 const SCREEN_3D := "3D"
 const SCREEN_GAME := "Game"
@@ -380,7 +380,7 @@ static func _grab_usable_image(request: CaptureRequest, remediation: Array[Strin
 	# screen on Godot 4.8. That answer has to be read before the switch changes it.
 	var restore_game := should_restore_game_screen(EditorInterface)
 	if can_request_switch(EditorInterface, screen):
-		EditorInterface.set_main_screen_editor(screen)
+		Modules.EditorAccess.request_main_screen(EditorInterface, screen)
 	for _attempt in range(MAX_HEAL_FRAMES):
 		await await_fresh_frame()
 		image = _read_usable_frame(screen)

@@ -23,6 +23,7 @@ static func run(testing: Testing, tree: SceneTree) -> void:
 	_test_dock_missing(testing)
 	_test_dock_outside_the_main_screen_tabs(testing, tree)
 	_test_dock_shape_check(testing)
+	_test_switch_request(testing, tree)
 
 
 static func _test_tab_button_states(testing: Testing) -> void:
@@ -160,6 +161,26 @@ static func _test_dock_shape_check(testing: Testing) -> void:
 			"an interface without it holds them as tab buttons")
 
 
+# The editor's own switch is preferred where it exists. A Godot 4.8 built without deprecated
+# APIs has no such method, and the tab of the screen's dock is selected instead.
+static func _test_switch_request(testing: Testing, tree: SceneTree) -> void:
+	testing.begin("Main screen switch: the editor's method, or the dock's tab where that is missing")
+	var tabs := _make_main_screen_tabs()
+	var dock := tabs.get_child(1) as Control
+	tree.root.add_child(tabs)
+	tabs.current_tab = 0
+	var with_method := _SwitchingInterface.new(null, dock)
+	EditorAccess.request_main_screen(with_method, _SCREEN)
+	testing.eq(with_method.requested, [_SCREEN], "the editor's method gets the name")
+	testing.eq(tabs.current_tab, 0, "and the tabs are left alone")
+	EditorAccess.request_main_screen(_DocksInterface.new(null, dock), "Other")
+	testing.eq(tabs.current_tab, 0, "without the method, an unknown name selects nothing")
+	EditorAccess.request_main_screen(_DocksInterface.new(null, dock), _SCREEN)
+	testing.eq(tabs.current_tab, 1, "without the method, the dock's tab is selected")
+	tree.root.remove_child(tabs)
+	tabs.free()
+
+
 static func _make_base(button_text: String, variation: StringName) -> Control:
 	var base := Control.new()
 	var button := Button.new()
@@ -200,3 +221,11 @@ class _DocksInterface extends _TabButtonsInterface:
 
 	func get_dock_by_name(title: String) -> Control:
 		return _dock if title == _SCREEN else null
+
+
+# An official Godot 4.8, which also keeps the deprecated switch.
+class _SwitchingInterface extends _DocksInterface:
+	var requested: Array[String] = []
+
+	func set_main_screen_editor(title: String) -> void:
+		requested.append(title)

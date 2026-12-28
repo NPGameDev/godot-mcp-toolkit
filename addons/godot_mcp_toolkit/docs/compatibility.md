@@ -59,6 +59,12 @@ breakpoint mechanism). Verified empirically on 4.2: with the built-in editor the
 script identity (even across stale/phantom tabs); with an external editor the tool returns the clear
 `EXTERNAL_EDITOR_ACTIVE` signal.
 
+### Godot built without deprecated APIs
+
+Some Linux distributions build Godot with `deprecated=no`, which leaves out classes and methods
+the engine keeps only for older projects. The toolkit loads there. The one difference is that the
+tilemap tools work with `TileMapLayer` nodes only, because that editor has no `TileMap` class.
+
 ### Degraded behavior by version
 
 **Godot 4.2 – 4.3 (minimum):**

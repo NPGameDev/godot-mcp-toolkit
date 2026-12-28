@@ -72,11 +72,11 @@ static func get_editor_theme() -> Theme:
 ## its tab in the editor's top bar.
 ##
 ## The switch is asked for only when [method main_screen_state] finds the screen,
-## because [method EditorInterface.set_main_screen_editor] reports an unknown name as
-## an engine error. Returns [code]true[/code] when that screen is now current: it already
-## was, or [signal EditorPlugin.main_screen_changed] named it during the switch.
-## Returns [code]false[/code] before [method set_plugin], when the screen reads absent,
-## or when the editor did not confirm the switch.
+## because the editor reports an unknown name as an engine error. Returns
+## [code]true[/code] when that screen is now current: it already was, or
+## [signal EditorPlugin.main_screen_changed] named it during the switch. Returns
+## [code]false[/code] before [method set_plugin], when the screen reads absent, or when
+## the editor did not confirm the switch.
 static func select_main_screen(screen_name: String) -> bool:
 	if _plugin == null:
 		return false
@@ -90,9 +90,28 @@ static func select_main_screen(screen_name: String) -> bool:
 		if changed_name == screen_name:
 			switched[0] = true
 	_plugin.main_screen_changed.connect(on_screen_changed)
-	EditorInterface.set_main_screen_editor(screen_name)
+	request_main_screen(EditorInterface, screen_name)
 	_plugin.main_screen_changed.disconnect(on_screen_changed)
 	return switched[0]
+
+
+## Asks [param interface], the [EditorInterface] singleton or a stand-in, to switch to the
+## main screen [param screen_name]. The caller checks first that the screen can be shown.
+##
+## An editor built without deprecated APIs lacks
+## [code]EditorInterface.set_main_screen_editor[/code] from Godot 4.8 on, so there the
+## tab of the screen's dock is selected instead. The method is called by name because a
+## script that names it does not compile in such an editor.
+static func request_main_screen(interface: Object, screen_name: String) -> void:
+	if interface.has_method("set_main_screen_editor"):
+		interface.call("set_main_screen_editor", screen_name)
+		return
+	var dock: Control = interface.call("get_dock_by_name", screen_name)
+	var tabs := _main_screen_tabs_of(dock)
+	if tabs != null:
+		# EditorDock.make_visible is no substitute: it does nothing while the current screen
+		# disallows a switch, as the Script screen can and the Game screen does.
+		tabs.current_tab = tabs.get_tab_idx_from_control(dock)
 
 
 ## Whether [param interface], the [EditorInterface] singleton or a stand-in, holds the
@@ -127,12 +146,20 @@ static func main_screen_state(interface: Object, screen_name: String) -> MainScr
 # every tab, and asking to switch to the current one changes nothing and confirms nothing.
 static func _main_screen_dock_state(interface: Object, screen_name: String) -> MainScreenState:
 	var dock: Control = interface.call("get_dock_by_name", screen_name)
-	if dock == null:
-		return MainScreenState.ABSENT
-	var tabs := dock.get_parent() as TabContainer
-	if tabs == null or tabs.theme_type_variation != _MAIN_SCREEN_TABS_VARIATION:
+	var tabs := _main_screen_tabs_of(dock)
+	if tabs == null:
 		return MainScreenState.ABSENT
 	return MainScreenState.SHOWN if tabs.get_current_tab_control() == dock else MainScreenState.AVAILABLE
+
+
+# The main-screen tabs that hold dock, or null when it is null or sits anywhere else.
+static func _main_screen_tabs_of(dock: Control) -> TabContainer:
+	if dock == null:
+		return null
+	var tabs := dock.get_parent() as TabContainer
+	if tabs == null or tabs.theme_type_variation != _MAIN_SCREEN_TABS_VARIATION:
+		return null
+	return tabs
 
 
 # The editor's visible main-screen tab button titled screen_name, or null. The

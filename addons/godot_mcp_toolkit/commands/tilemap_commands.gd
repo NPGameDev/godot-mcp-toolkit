@@ -27,6 +27,14 @@ static func _resolve_scene_node(node_path: String) -> Variant:
 const _MAX_CELLS := 500
 
 
+## Returns whether [param node] is a deprecated [code]TileMap[/code].
+##
+## Asked by name, and calls on one stay untyped: an editor built without deprecated APIs
+## has no such class, and a script that names it as a type does not compile there.
+static func is_tile_map(node: Node) -> bool:
+	return node.is_class("TileMap")
+
+
 ## Version-aware hint for tilemap tools.
 static func _tilemap_version_hint(is_deprecated_tilemap: bool) -> String:
 	if is_deprecated_tilemap:
@@ -51,7 +59,7 @@ static func _cmd_tilemap_read_cells(parameters: Dictionary) -> Dictionary:
 		return MCPToolkitError.fail("NOT_FOUND", "no node at %s" % node_path, MCPToolkitError.HINT_NODE_PATH)
 
 	var is_layer: bool = node.is_class("TileMapLayer")
-	var is_map := node is TileMap
+	var is_map := is_tile_map(node)
 	if not (is_layer or is_map):
 		return MCPToolkitError.fail("INVALID_CLASS",
 			"node at %s is not a TileMap or TileMapLayer (got %s)" % [
@@ -65,8 +73,7 @@ static func _cmd_tilemap_read_cells(parameters: Dictionary) -> Dictionary:
 
 	# Validate layer for deprecated TileMap
 	if is_map:
-		var tile_map := node as TileMap
-		var layer_count := tile_map.get_layers_count()
+		var layer_count: int = node.get_layers_count()
 		if layer < 0 or layer >= layer_count:
 			return MCPToolkitError.fail("INVALID_PARAMS",
 				"layer %d out of range [0, %d) for TileMap %s" % [
@@ -77,7 +84,7 @@ static func _cmd_tilemap_read_cells(parameters: Dictionary) -> Dictionary:
 	if is_layer:
 		used_cells = node.get_used_cells()
 	else:
-		used_cells = (node as TileMap).get_used_cells(layer)
+		used_cells = node.get_used_cells(layer)
 
 	# Compute bounding rect from all used cells
 	var bounds_min := Vector2i(0, 0)
@@ -124,10 +131,9 @@ static func _cmd_tilemap_read_cells(parameters: Dictionary) -> Dictionary:
 			atlas = node.get_cell_atlas_coords(c)
 			alt = node.get_cell_alternative_tile(c)
 		else:
-			var tile_map := node as TileMap
-			sid = tile_map.get_cell_source_id(layer, c)
-			atlas = tile_map.get_cell_atlas_coords(layer, c)
-			alt = tile_map.get_cell_alternative_tile(layer, c)
+			sid = node.get_cell_source_id(layer, c)
+			atlas = node.get_cell_atlas_coords(layer, c)
+			alt = node.get_cell_alternative_tile(layer, c)
 		# Source filter
 		if source_filter >= 0 and sid != source_filter:
 			continue
@@ -219,7 +225,7 @@ static func _cmd_tilemap_set_cells(
 	if node == null:
 		return MCPToolkitError.fail("NOT_FOUND", "no node at %s" % node_path, MCPToolkitError.HINT_NODE_PATH)
 	var is_layer: bool = node.is_class("TileMapLayer")  # dynamic — avoids parse error on < 4.3
-	var is_map := node is TileMap
+	var is_map := is_tile_map(node)
 	if not (is_layer or is_map):
 		return MCPToolkitError.fail("INVALID_CLASS",
 			"node at %s is not a TileMap or TileMapLayer (got %s); tilemap.set_cells only accepts tilemap-family nodes" % [
@@ -227,11 +233,7 @@ static func _cmd_tilemap_set_cells(
 
 	# Validate that a tileset is assigned — placing cells without one
 	# silently produces invisible tiles.
-	var has_tileset: bool
-	if is_layer:
-		has_tileset = node.get("tile_set") != null
-	else:
-		has_tileset = (node as TileMap).tile_set != null
+	var has_tileset: bool = node.get("tile_set") != null
 	if not has_tileset:
 		return MCPToolkitError.fail("INVALID_STATE",
 			"no tileset assigned to %s — cells would be invisible. " % node_path +
@@ -249,8 +251,7 @@ static func _cmd_tilemap_set_cells(
 					"cells[%d] missing required key '%s'" % [cell_index, key])
 
 	if is_map:
-		var tile_map := node as TileMap
-		var layer_count := tile_map.get_layers_count()
+		var layer_count: int = node.get_layers_count()
 		if layer < 0 or layer >= layer_count:
 			return MCPToolkitError.fail("INVALID_PARAMS",
 				"layer %d out of range [0, %d) for TileMap %s" % [
@@ -268,10 +269,9 @@ static func _cmd_tilemap_set_cells(
 			previous_atlas = node.get_cell_atlas_coords(coord)
 			previous_alternative = node.get_cell_alternative_tile(coord)
 		else:
-			var tile_map := node as TileMap
-			previous_source = tile_map.get_cell_source_id(layer, coord)
-			previous_atlas = tile_map.get_cell_atlas_coords(layer, coord)
-			previous_alternative = tile_map.get_cell_alternative_tile(layer, coord)
+			previous_source = node.get_cell_source_id(layer, coord)
+			previous_atlas = node.get_cell_atlas_coords(layer, coord)
+			previous_alternative = node.get_cell_alternative_tile(layer, coord)
 		before_state.append({
 			"coord": coord,
 			"source_id": previous_source,
