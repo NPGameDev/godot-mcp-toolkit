@@ -9,7 +9,13 @@ const Untrusted := preload("res://addons/godot_mcp_toolkit/security/untrusted.gd
 const ExtensionCatalog := preload("res://addons/godot_mcp_toolkit/ui/dock/ext/extension_catalog.gd")
 
 
+const Auth = preload("res://addons/godot_mcp_toolkit/security/auth.gd")
+const ProjectPaths = preload("res://addons/godot_mcp_toolkit/paths/project_paths.gd")
+const TOKEN_PATH: String = "GODOT_MCP_TOKEN_PATH"
+const TOKEN_ROOT: String = "GODOT_MCP_TOKEN_ROOT"
+
 static func run(testing) -> void:
+	_test_token_root(testing)
 	_test_file_guard(testing)
 	_test_file_guard_self_protect(testing)
 	_test_is_toolkit_source(testing)
@@ -31,6 +37,59 @@ static func run(testing) -> void:
 	_test_untrusted(testing)
 	_test_repo_url_allowlist(testing)
 	_test_compare_versions(testing)
+
+
+static func _test_token_root(testing) -> void:
+	testing.begin("MCP token root resolution and writes")
+	var previous: Dictionary = {}
+	for key in [TOKEN_ROOT, TOKEN_PATH]:
+		if OS.has_environment(key):
+			previous[key] = OS.get_environment(key)
+	var scratch: String = OS.get_user_data_dir().path_join("token-root-smoke-%d" % OS.get_process_id())
+	var suffix: String = "addons/godot_mcp_toolkit/project_instance_%s/mcp_token" % ProjectPaths.project_hash()
+	var token_file: String = scratch.path_join(suffix)
+
+	OS.unset_environment(TOKEN_PATH)
+	OS.unset_environment(TOKEN_ROOT)
+	testing.ok(Auth.get_token_path() == "user://" + suffix, "Unset variables keep the user:// path.")
+
+	OS.set_environment(TOKEN_ROOT, scratch)
+	testing.ok(Auth.get_token_path() == token_file, "Root keeps the registry-compatible instance suffix.")
+	testing.ok(Auth.get_published_token_path() == token_file, "The registry path is absolute.")
+	testing.ok(Auth.write_token("first fixture") == OK, "Token write creates missing directories.")
+	testing.ok(FileAccess.get_file_as_string(token_file) == "first fixture", "Token reaches the rooted file.")
+	testing.ok(Auth.write_token("second fixture") == OK, "Rotation can rewrite the token.")
+	testing.ok(FileAccess.get_file_as_string(token_file) == "second fixture", "The old token is replaced.")
+
+	OS.set_environment(TOKEN_ROOT, "relative/path")
+	testing.ok(Auth.write_token("ignored") == ERR_INVALID_PARAMETER, "Relative roots return an explicit error.")
+	OS.set_environment(TOKEN_ROOT, scratch + "/../outside")
+	testing.ok(Auth.write_token("ignored") == ERR_INVALID_PARAMETER, "Traversal components are rejected.")
+	OS.set_environment(TOKEN_ROOT, "user://tokens")
+	testing.ok(Auth.write_token("ignored") == ERR_INVALID_PARAMETER, "Resource schemes are rejected.")
+	OS.set_environment(TOKEN_ROOT, "relative:/tokens")
+	testing.ok(Auth.write_token("ignored") == ERR_INVALID_PARAMETER, "A colon does not make a relative root absolute.")
+	OS.set_environment(TOKEN_ROOT, token_file)
+	testing.ok(Auth.write_token("ignored") != OK, "A regular file cannot serve as a token root.")
+
+	var override_file: String = scratch.path_join("override")
+	OS.set_environment(TOKEN_PATH, override_file)
+	OS.set_environment(TOKEN_ROOT, "relative/path")
+	testing.ok(Auth.get_token_path() == override_file, "Explicit token path takes priority over an invalid root.")
+	testing.ok(Auth.write_token("override fixture") == OK, "The existing explicit path remains writable.")
+
+	DirAccess.remove_absolute(override_file)
+	DirAccess.remove_absolute(token_file)
+	var parent: String = token_file.get_base_dir()
+	while parent != scratch:
+		DirAccess.remove_absolute(parent)
+		parent = parent.get_base_dir()
+	DirAccess.remove_absolute(scratch)
+	for key in [TOKEN_ROOT, TOKEN_PATH]:
+		if previous.has(key):
+			OS.set_environment(key, previous[key])
+		else:
+			OS.unset_environment(key)
 
 
 # --- FileGuard boundary pin -----------------------------------------------
